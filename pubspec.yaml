@@ -27,6 +27,8 @@ false_secrets:
 
 # The engine for browsers. Native apps get it from hook/build.dart instead.
 flutter:
+  licenses:
+    - NOTICES
   assets:
     - path: web/
       platforms: [web]

@@ -1,13 +1,11 @@
 # Releasing
 
-The Dart package names the exact libraries it downloads, so they come first.
+1. Set the version in `pubspec.yaml`, write `CHANGELOG.md`, and run `dart tool/notices.dart`, which collects the licences of everything in the engine. Commit and push.
+2. Run the **Release** workflow on `main` with `release` ticked: `gh workflow run Release -f release=true`. Without it, the workflow only tries the builds.
 
-1. Set the version in `pubspec.yaml` and write `CHANGELOG.md`.
-2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`. The **Release** workflow builds the engine for every system into a draft release. Run it by hand on GitHub to try the builds without a release.
-3. Publish the draft, then fetch its files: `gh release download v0.1.0 --dir build/release`.
-4. Pin them: `dart tool/pin_release.dart https://github.com/ahnaineh/wa_client/releases/download/v0.1.0 build/release`. This writes `hook/release.dart`.
-5. Unpack the browser's part: `tar -xzf build/release/web.tar.gz`.
-6. Run the tests, commit, remove `publish_to: none` if it is still there, and run `dart pub publish`.
+   It builds the engine for every system, then tags a commit that is not on `main`. Only that commit has the checksums of its libraries in `hook/release.dart`, and the browser's engine in `web/`. On `main` both stay empty, so its engine is always built from the source beside it.
+3. Try the files of the draft release, then publish it: `gh release edit v0.1.0 --draft=false`. The **Installed** workflow then uses the release on every desktop system, without Rust.
+4. For pub.dev: check out the tag, remove `publish_to: none`, and run `dart pub publish`.
 
 Never replace a file of a published release: apps check its SHA-256 and stop building when it differs.
 

@@ -1,0 +1,52 @@
+# Uses a published release the way an app does, on computers without Rust.
+name: Installed
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Such as v0.1.0
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      # So that building from source fails.
+      - run: rm -rf "$HOME/.cargo/bin"; ! command -v cargo
+      - run: |
+          mkdir -p app/bin
+          cat > app/pubspec.yaml <<END
+          name: app
+          environment:
+            sdk: ^3.12.0
+          dependencies:
+            wa_client:
+              git:
+                url: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git
+                ref: $TAG
+          END
+          cat > app/bin/app.dart <<END
+          import 'package:wa_client/wa_client.dart';
+
+          Future<void> main() async {
+            final client = await WhatsApp.open(storage: 'app.db');
+            print('open, linked: \${client.me != null}');
+            await client.close();
+          }
+          END
+      - working-directory: app
+        run: dart pub get && dart run bin/app.dart

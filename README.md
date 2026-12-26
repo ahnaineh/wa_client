@@ -28,24 +28,17 @@ Requires Dart SDK `^3.12.0`.
 
 ## Install
 
-Add `wa_client` to your `pubspec.yaml`:
-
-```yaml
-dependencies:
-  wa_client: ^0.1.0
-```
-
-It is not on pub.dev yet. Until then, depend on the repository:
+Add `wa_client` to your `pubspec.yaml`. It is not on pub.dev yet, so name a release of this repository:
 
 ```yaml
 dependencies:
   wa_client:
-    git: https://github.com/ahnaineh/wa_client.git
+    git:
+      url: https://github.com/ahnaineh/wa_client.git
+      ref: v0.1.0
 ```
 
-The repository does not contain the engine for browsers. For web apps, clone it, run `tool/install_web_tools.sh` and `tool/build_web.sh`, and depend on it by `path`.
-
-On native platforms, a `dart` or `flutter` build fetches the engine through a build hook. A released version downloads a prebuilt library and checks its SHA-256. Where there is none, as in this repository, the hook compiles the engine instead: install Rust from [rustup.rs](https://rustup.rs) first, and for Android also the NDK.
+A release brings the engine for browsers. For native platforms, a build hook downloads the prebuilt library during `dart` or `flutter` builds and checks its SHA-256. Where there is none for your system, or on the `main` branch, the hook compiles the engine instead: install Rust from [rustup.rs](https://rustup.rs) first, and for Android also the NDK. The `main` branch does not contain the engine for browsers; build it with `tool/install_web_tools.sh` and `tool/build_web.sh`.
 
 To always compile it yourself:
 
