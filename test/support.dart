@@ -30,7 +30,7 @@ class World {
 
   Future<void> stop() async {
     for (final client in _clients) {
-      if (!client.stopped) await client.client.close();
+      await client.client.close();
     }
     for (final peer in _peers) {
       peer._process.kill();

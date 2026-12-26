@@ -72,72 +72,72 @@ pub struct Channels {
 impl Channels {
     /// The channels you follow or run.
     pub async fn list(&self) -> Result<Vec<Channel>, WaException> {
-        Ok(self.engine.newsletter().list_subscribed().await?.into_iter().map(channel).collect())
+        Ok(self.engine.get()?.newsletter().list_subscribed().await?.into_iter().map(channel).collect())
     }
 
     pub async fn info(&self, id: String) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().get_metadata(&jid(&id)?).await?))
+        Ok(channel(self.engine.get()?.newsletter().get_metadata(&jid(&id)?).await?))
     }
 
     /// The channel behind a link or its code.
     pub async fn preview(&self, link: String) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().get_metadata_by_invite(code(&link)).await?))
+        Ok(channel(self.engine.get()?.newsletter().get_metadata_by_invite(code(&link)).await?))
     }
 
     pub async fn follow(&self, id: String) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().join(&jid(&id)?).await?))
+        Ok(channel(self.engine.get()?.newsletter().join(&jid(&id)?).await?))
     }
 
     pub async fn unfollow(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().leave(&jid(&id)?).await?)
+        Ok(self.engine.get()?.newsletter().leave(&jid(&id)?).await?)
     }
 
     pub async fn create(&self, name: String, description: Option<String>) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().create(&name, description.as_deref()).await?))
+        Ok(channel(self.engine.get()?.newsletter().create(&name, description.as_deref()).await?))
     }
 
     /// Changes what is given.
     pub async fn update(&self, id: String, name: Option<String>, description: Option<String>) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().update(&jid(&id)?, name.as_deref(), description.as_deref()).await?))
+        Ok(channel(self.engine.get()?.newsletter().update(&jid(&id)?, name.as_deref(), description.as_deref()).await?))
     }
 
     /// Any common picture format; it is cropped to a square.
     pub async fn set_picture(&self, id: String, picture: MediaSource) -> Result<Channel, WaException> {
         let data = outgoing::square(&outgoing::read(picture).await?)?;
-        Ok(channel(self.engine.newsletter().set_picture(&jid(&id)?, &data).await?))
+        Ok(channel(self.engine.get()?.newsletter().set_picture(&jid(&id)?, &data).await?))
     }
 
     pub async fn remove_picture(&self, id: String) -> Result<Channel, WaException> {
-        Ok(channel(self.engine.newsletter().remove_picture(&jid(&id)?).await?))
+        Ok(channel(self.engine.get()?.newsletter().remove_picture(&jid(&id)?).await?))
     }
 
     /// Deletes your channel for good.
     pub async fn delete(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().delete(&jid(&id)?).await?)
+        Ok(self.engine.get()?.newsletter().delete(&jid(&id)?).await?)
     }
 
     /// Whether you hear about new posts.
     pub async fn set_muted(&self, id: String, muted: bool) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().set_admin_mute(&jid(&id)?, muted).await?)
+        Ok(self.engine.get()?.newsletter().set_admin_mute(&jid(&id)?, muted).await?)
     }
 
     /// Whether you hear about what followers do in your own channel.
     pub async fn set_activity_muted(&self, id: String, muted: bool) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().set_follower_mute(&jid(&id)?, muted).await?)
+        Ok(self.engine.get()?.newsletter().set_follower_mute(&jid(&id)?, muted).await?)
     }
 
     /// Gives your channel to one of its admins.
     pub async fn transfer(&self, id: String, new_owner: String) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().change_owner(&jid(&id)?, &jid(&new_owner)?).await?)
+        Ok(self.engine.get()?.newsletter().change_owner(&jid(&id)?, &jid(&new_owner)?).await?)
     }
 
     pub async fn demote(&self, id: String, admin: String) -> Result<(), WaException> {
-        Ok(self.engine.newsletter().demote_admin(&jid(&id)?, &jid(&admin)?).await?)
+        Ok(self.engine.get()?.newsletter().demote_admin(&jid(&id)?, &jid(&admin)?).await?)
     }
 
     /// The latest followers of your channel.
     pub async fn followers(&self, id: String, count: u32) -> Result<Vec<ChannelFollower>, WaException> {
-        let found = self.engine.newsletter().get_followers(&jid(&id)?, count).await?;
+        let found = self.engine.get()?.newsletter().get_followers(&jid(&id)?, count).await?;
         Ok(found
             .into_iter()
             .map(|f| ChannelFollower {
@@ -153,7 +153,7 @@ impl Channels {
     /// Messages, newest first: the latest, or those `before` a server id.
     pub async fn messages(&self, id: String, count: u32, before: Option<u32>) -> Result<Vec<ChannelMessage>, WaException> {
         let chat = jid(&id)?;
-        let found = self.engine.newsletter().get_messages(&chat, count, before.map(u64::from)).await?;
+        let found = self.engine.get()?.newsletter().get_messages(&chat, count, before.map(u64::from)).await?;
         let mut out: Vec<_> = found
             .into_iter()
             .map(|m| {
@@ -184,7 +184,7 @@ impl Channels {
 
     /// Reports new counts for a while, as [ChannelUpdatedEvent]. Returns for how many seconds; call it again then.
     pub async fn watch(&self, id: String) -> Result<u32, WaException> {
-        Ok(small(self.engine.newsletter().subscribe_live_updates(jid(&id)?).await?))
+        Ok(small(self.engine.get()?.newsletter().subscribe_live_updates(jid(&id)?).await?))
     }
 }
 

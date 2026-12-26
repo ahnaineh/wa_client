@@ -157,8 +157,10 @@ pub struct WaClient {
     stopped: async_channel::Receiver<()>,
     has_stopped: async_channel::Sender<()>,
     storage: storage::Storage,
-    // Ends the event task with the client.
-    _queue: async_channel::Sender<Arc<Event>>,
+    /// Closed when no more events will come.
+    queue: async_channel::Sender<Arc<Event>>,
+    /// Closed when all events were handled.
+    handled: async_channel::Receiver<()>,
 }
 
 impl WaClient {
@@ -209,9 +211,14 @@ impl WaClient {
         #[cfg(target_arch = "wasm32")]
         client.set_relay_transport_provider(Arc::new(crate::browser_relay::BrowserRelays { fingerprint: test.and_then(|t| t.relay_fingerprint) }));
         let (listeners, calls) = (Arc::new(Listeners::default()), Arc::new(CallBook::default()));
-        spawn(dispatch::run(Arc::downgrade(&client), events, listeners.clone(), calls.clone(), storage.clone()));
+        let (handling, handled) = async_channel::bounded(1);
+        let events = dispatch::run(Arc::downgrade(&client), events, listeners.clone(), calls.clone(), storage.clone());
+        spawn(async move {
+            events.await;
+            drop(handling);
+        });
         let (has_stopped, stopped) = async_channel::bounded(1);
-        Ok(WaClient { engine: OneThread(client), bot: OneThread(Mutex::new(Some(bot))), listeners, calls, stopped, has_stopped, storage, _queue: queue })
+        Ok(WaClient { engine: Engine::new(client), bot: OneThread(Mutex::new(Some(bot))), listeners, calls, stopped, has_stopped, storage, queue, handled })
     }
 
     /// What happens, from now on. Listen before [WaClient.connect]; you may call this several times.
@@ -247,52 +254,58 @@ impl WaClient {
     /// letters and digits.
     pub async fn request_pairing_code(&self, phone_number: String, code: Option<String>) -> Result<String, WaException> {
         let digits: String = phone_number.chars().filter(|c| c.is_ascii_digit()).collect();
-        self.engine.wait_for_socket_ready(Duration::from_secs(30)).await?;
+        self.engine.get()?.wait_for_socket_ready(Duration::from_secs(30)).await?;
         let options = PairCodeOptions { phone_number: digits, custom_code: code, ..Default::default() };
-        Ok(self.engine.pair_with_code(options).await?)
+        Ok(self.engine.get()?.pair_with_code(options).await?)
     }
 
     /// Your account, or nothing before linking.
     #[frb(sync, getter)]
     pub fn me(&self) -> Option<Me> {
-        let id = self.engine.pn()?;
-        Some(Me { id: plain(&id), lid: self.engine.lid().as_ref().map(plain), name: self.engine.push_name() })
+        let engine = self.engine.get().ok()?;
+        Some(Me { id: plain(&engine.pn()?), lid: engine.lid().as_ref().map(plain), name: engine.push_name() })
     }
 
     /// Whether requests can be sent right now.
     #[frb(sync, getter)]
     pub fn is_connected(&self) -> bool {
-        self.engine.is_logged_in()
+        self.engine.get().is_ok_and(|engine| engine.is_logged_in())
     }
 
     /// Waits until the client is logged in and ready.
     pub async fn wait_until_connected(&self, timeout_seconds: u32) -> Result<(), WaException> {
-        Ok(self.engine.wait_for_session_ready(Duration::from_secs(timeout_seconds.into())).await?)
+        Ok(self.engine.get()?.wait_for_session_ready(Duration::from_secs(timeout_seconds.into())).await?)
     }
 
     /// Disconnects until [WaClient.resume], without a [DisconnectedEvent]. Use it when a mobile
     /// app goes to the background, unless a call is on.
     pub async fn pause(&self) {
-        self.engine.pause().await;
+        if let Ok(engine) = self.engine.get() {
+            engine.pause().await;
+        }
     }
 
     /// Connects again after [WaClient.pause].
     #[frb(sync)]
     pub fn resume(&self) {
-        self.engine.resume();
+        if let Ok(engine) = self.engine.get() {
+            engine.resume();
+        }
     }
 
     /// Drops the connection and makes a new one, for example after the network changed.
     pub async fn reconnect(&self) {
-        self.engine.reconnect_immediately().await;
+        if let Ok(engine) = self.engine.get() {
+            engine.reconnect_immediately().await;
+        }
     }
 
     /// Unlinks this device and stops the client. To link again, close it and open a new one;
     /// the same storage starts fresh.
     pub async fn logout(&self) -> Result<(), WaException> {
-        let report = self.engine.logout().await;
+        let report = self.engine.get()?.logout().await;
         self.storage.forget().await?;
-        self.wait_until_stopped().await;
+        self.let_go().await;
         match report.deregistration {
             DeregistrationOutcome::Failed { source } => Err(source.into()),
             DeregistrationOutcome::NotAttempted(_) => {
@@ -304,18 +317,24 @@ impl WaClient {
 
     /// Disconnects and saves everything. The login stays; open a new client to use it.
     pub async fn close(&self) -> Result<(), WaException> {
-        let report = self.engine.shutdown().await;
-        self.wait_until_stopped().await;
+        let Ok(engine) = self.engine.get() else { return Ok(()) };
+        let report = engine.shutdown().await;
+        drop(engine);
+        self.let_go().await;
         self.storage.close().await?;
         Ok(report.device?)
     }
 
-    async fn wait_until_stopped(&self) {
+    /// Waits until the client stopped and its last events were handled, and closes the database.
+    async fn let_go(&self) {
         if self.bot.lock().unwrap().take().is_none() {
             let _ = self.stopped.recv().await;
             // For a second caller.
             let _ = self.has_stopped.try_send(());
         }
+        self.queue.close();
+        let _ = self.handled.recv().await;
+        self.engine.release().await;
     }
 
     /// Sends, changes and downloads messages.

@@ -24,7 +24,8 @@ pub struct Labels {
 
 impl Labels {
     pub async fn list(&self) -> Result<Vec<Label>, WaException> {
-        let labels = self.engine.labels();
+        let engine = self.engine.get()?;
+        let labels = engine.labels();
         labels.guard()?.rebuild_if_uninitialized().await?;
         let view = labels.view().await?;
         Ok(view
@@ -41,7 +42,8 @@ impl Labels {
 
     /// Makes a label and returns its id.
     pub async fn create(&self, name: String, color: i32) -> Result<String, WaException> {
-        let labels = self.engine.labels();
+        let engine = self.engine.get()?;
+        let labels = engine.labels();
         labels.guard()?.rebuild_if_uninitialized().await?;
         // Deleted ones count: their number must not come back to life.
         let highest = labels.view_all().await?.labels.iter().filter_map(|l| l.id.parse::<u32>().ok()).max().unwrap_or(0);
@@ -52,16 +54,17 @@ impl Labels {
 
     /// Changes the name and color of a label.
     pub async fn change(&self, id: String, name: String, color: i32) -> Result<(), WaException> {
-        Ok(self.engine.labels().create_label(&id, &name, color).await?)
+        Ok(self.engine.get()?.labels().create_label(&id, &name, color).await?)
     }
 
     pub async fn delete(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.labels().delete_label(&id).await?)
+        Ok(self.engine.get()?.labels().delete_label(&id).await?)
     }
 
     /// Puts a label on a chat, or on one message in it.
     pub async fn add(&self, label: String, chat: String, message_id: Option<String>) -> Result<(), WaException> {
-        let (labels, chat) = (self.engine.labels(), jid(&chat)?);
+        let engine = self.engine.get()?;
+        let (labels, chat) = (engine.labels(), jid(&chat)?);
         Ok(match message_id {
             Some(message) => labels.add_message_label(&label, &chat, &MessageId::new(&message)?).await?,
             None => labels.add_chat_label(&label, &chat).await?,
@@ -69,7 +72,8 @@ impl Labels {
     }
 
     pub async fn remove(&self, label: String, chat: String, message_id: Option<String>) -> Result<(), WaException> {
-        let (labels, chat) = (self.engine.labels(), jid(&chat)?);
+        let engine = self.engine.get()?;
+        let (labels, chat) = (engine.labels(), jid(&chat)?);
         Ok(match message_id {
             Some(message) => labels.remove_message_label(&label, &chat, &MessageId::new(&message)?).await?,
             None => labels.remove_chat_label(&label, &chat).await?,

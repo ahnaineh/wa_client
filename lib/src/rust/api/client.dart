@@ -22,7 +22,7 @@ import 'profile.dart';
 import 'status.dart';
 part 'client.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `http`, `wait_until_stopped`
+// These functions are ignored because they are not marked as `pub`: `http`, `let_go`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Logger`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `enabled`, `eq`, `eq`, `eq`, `flush`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `log`
 

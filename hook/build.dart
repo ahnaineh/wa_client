@@ -65,7 +65,7 @@ String _rustTarget(CodeConfig code) {
 Future<Uri> _compile(BuildInput input, BuildOutputBuilder output, String target, String name) async {
   final rust = input.packageRoot.resolve('rust/');
   final targetDir = input.userDefines.path('cargo_target_dir') ?? input.outputDirectoryShared.resolve('cargo/');
-  final environment = {'CARGO_TARGET_DIR': targetDir.toFilePath(), ..._compilers(input.config.code, target)};
+  final environment = {'CARGO_TARGET_DIR': targetDir.toFilePath(), ...await _compilers(input.config.code, target, rust)};
 
   // Without rustup, the installed Rust may still know this target.
   await _run('rustup', ['target', 'add', target], rust, environment, optional: true);
@@ -80,9 +80,22 @@ Future<Uri> _compile(BuildInput input, BuildOutputBuilder output, String target,
   return Directory.fromUri(targetDir).uri.resolve('$target/release/$name');
 }
 
-/// Android needs the compilers of its own kit; elsewhere Rust finds them.
-Map<String, String> _compilers(CodeConfig code, String target) {
-  if (code.targetOS != OS.android) return const {};
+/// What the compilers need to know, where Rust cannot find it out.
+Future<Map<String, String>> _compilers(CodeConfig code, String target, Uri folder) async => switch (code.targetOS) {
+  OS.android => _androidCompilers(code, target),
+  OS.iOS => {'IPHONEOS_DEPLOYMENT_TARGET': _version(code.iOS.deploymentVersion)},
+  OS.macOS => {
+    'MACOSX_DEPLOYMENT_TARGET': _version(code.macOS.deploymentVersion),
+    // Xcode puts a compiler first in the PATH that does not know where the headers are.
+    if (await _run('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], folder, const {}, optional: true) case final sdk?) 'SDKROOT': sdk.trim(),
+  },
+  _ => const {},
+};
+
+String _version(AppleVersion version) => '${version.major}.${version.minor}';
+
+/// Android has a kit with its own compilers.
+Map<String, String> _androidCompilers(CodeConfig code, String target) {
   final compiler = code.cCompiler;
   if (compiler == null) throw StateError('wa_client needs the Android NDK to be installed');
   final variable = target.replaceAll('-', '_');

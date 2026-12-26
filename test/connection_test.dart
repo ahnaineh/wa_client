@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:wa_client/wa_client.dart';
 
@@ -16,8 +18,16 @@ void main() {
     final paired = await first.next<PairedEvent>();
     expect(paired.id, '15550001001@s.whatsapp.net');
     expect(first.client.me?.lid, '915550001001@lid');
+    final messages = first.client.messages;
     await first.client.close();
     await first.next<StoppedEvent>();
+    // SQLite removes this file when it closes the database, however long Dart keeps the client.
+    expect(File('${first.storage}-wal').existsSync(), isFalse);
+    expect(first.client.me, isNull);
+    await expectLater(
+      messages.send(to: '15550001001@s.whatsapp.net', content: const Outgoing.text(text: 'x')),
+      throwsA(isA<WaException>().having((e) => e.kind, 'kind', WaErrorKind.notConnected)),
+    );
 
     final second = await world.client(storage: first.storage);
     expect(second.client.me?.id, '15550001001@s.whatsapp.net');
@@ -28,6 +38,7 @@ void main() {
     final first = await world.client(phone: '15550001002');
     await first.client.logout();
     await first.next<LoggedOutEvent>();
+    expect(File('${first.storage}-wal').existsSync(), isFalse);
 
     final again = await WhatsApp.open(storage: first.storage, testServer: TestServer(url: 'ws://127.0.0.1:${world.port}/ws/chat'));
     expect(again.me, isNull);

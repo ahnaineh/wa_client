@@ -23,7 +23,8 @@ pub struct Calls {
 impl Calls {
     /// Calls a person. Returns once their devices ring; [CallConnected] says that they answered.
     pub async fn start(&self, to: String, video: Option<bool>) -> Result<Call, WaException> {
-        let (to, media, voip) = (self.address(jid(&to)?).await?, Media::new(), self.engine.voip());
+        let engine = self.engine.get()?;
+        let (to, media, voip) = (self.address(jid(&to)?).await?, Media::new(), engine.voip());
         let call = voip.call(&to).audio_opus(media.microphone(), media.speaker());
         let call = if video == Some(true) { call.video(media.camera(), media.screen()) } else { call };
         Ok(self.begin(call.start().await?, media))
@@ -35,7 +36,8 @@ impl Calls {
         for person in jids(&people)? {
             addresses.push(self.address(person).await?);
         }
-        let (people, media, voip) = (addresses, Media::new(), self.engine.voip());
+        let engine = self.engine.get()?;
+        let (people, media, voip) = (addresses, Media::new(), engine.voip());
         let mut call = voip.group_call(&people).audio(media.microphone(), media.speaker());
         if let Some(group) = group {
             call = call.group(jid(&group)?);
@@ -46,7 +48,8 @@ impl Calls {
 
     /// Calls everyone in a group.
     pub async fn start_in_group(&self, group: String, video: Option<bool>) -> Result<Call, WaException> {
-        let (group, media, voip) = (jid(&group)?, Media::new(), self.engine.voip());
+        let engine = self.engine.get()?;
+        let (group, media, voip) = (jid(&group)?, Media::new(), engine.voip());
         let call = voip.group_call_by_id(&group).audio(media.microphone(), media.speaker());
         let call = if video == Some(true) { call.video(media.camera(), media.screen()) } else { call };
         Ok(self.begin(call.start().await?, media))
@@ -57,7 +60,8 @@ impl Calls {
     /// `video` answers with pictures too, which only works for a video call.
     pub async fn answer(&self, call_id: String, video: Option<bool>) -> Result<Call, WaException> {
         let offer = self.book.offer(&call_id)?;
-        let (media, voip) = (Media::new(), self.engine.voip());
+        let engine = self.engine.get()?;
+        let (media, voip) = (Media::new(), engine.voip());
         let call = voip.accept(&offer);
         let call = if offer.group.is_some() { call.audio(media.microphone(), media.speaker()) } else { call.audio_opus(media.microphone(), media.speaker()) };
         let call = if video == Some(true) { call.video(media.camera(), media.screen()) } else { call };
@@ -68,19 +72,19 @@ impl Calls {
 
     /// Declines a call that rings.
     pub async fn decline(&self, call_id: String) -> Result<(), WaException> {
-        self.engine.voip().reject(&*self.book.offer(&call_id)?).await?;
+        self.engine.get()?.voip().reject(&*self.book.offer(&call_id)?).await?;
         self.book.forget(&call_id);
         Ok(())
     }
 
     /// Makes a link that anyone can call with.
     pub async fn create_link(&self, video: Option<bool>) -> Result<String, WaException> {
-        Ok(self.engine.voip().create_call_link(kind(video == Some(true))).await?.url())
+        Ok(self.engine.get()?.voip().create_call_link(kind(video == Some(true))).await?.url())
     }
 
     /// What a call link leads to.
     pub async fn preview_link(&self, link: String) -> Result<CallLinkInfo, WaException> {
-        let info = self.engine.voip().preview_call_link(&link, kind(is_video_link(&link))).await?;
+        let info = self.engine.get()?.voip().preview_call_link(&link, kind(is_video_link(&link))).await?;
         Ok(CallLinkInfo {
             creator: plain(&info.creator),
             creator_phone: info.creator_pn.as_ref().map(plain),
@@ -94,7 +98,8 @@ impl Calls {
     ///
     /// `video` turns your camera on, which only works for a video link.
     pub async fn join_link(&self, link: String, video: Option<bool>) -> Result<Call, WaException> {
-        let (media, voip, is_video) = (Media::new(), self.engine.voip(), is_video_link(&link));
+        let engine = self.engine.get()?;
+        let (media, voip, is_video) = (Media::new(), engine.voip(), is_video_link(&link));
         let call = voip.call_link(&link, kind(is_video)).audio(media.microphone(), media.speaker());
         // Nobody joins a video call without a camera; yours can go off right away.
         let call = if is_video { call.video(media.camera(), media.screen()) } else { call };
@@ -107,13 +112,14 @@ impl Calls {
 
     /// Calls need someone's private id, which is unknown for a number never written to.
     async fn address(&self, person: Jid) -> Result<Jid, WaException> {
+        let engine = self.engine.get()?;
         if !person.is_pn() {
             return Ok(person);
         }
-        if let Some(known) = self.engine.get_lid_pn_entry(&person).await? {
+        if let Some(known) = engine.get_lid_pn_entry(&person).await? {
             return Ok(Jid::lid(known.lid.as_ref()));
         }
-        let found = self.engine.contacts().is_on_whatsapp(std::slice::from_ref(&person)).await?;
+        let found = engine.contacts().is_on_whatsapp(std::slice::from_ref(&person)).await?;
         found.into_iter().find_map(|user| user.lid).ok_or_else(|| WaException::invalid("this number is not on WhatsApp"))
     }
 

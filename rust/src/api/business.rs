@@ -152,7 +152,7 @@ pub struct Business {
 impl Business {
     /// The profile of a business, or null for other accounts.
     pub async fn profile(&self, id: String) -> Result<Option<BusinessProfile>, WaException> {
-        Ok(self.engine.get_business_profile(&jid(&id)?).await?.map(|p| BusinessProfile {
+        Ok(self.engine.get()?.get_business_profile(&jid(&id)?).await?.map(|p| BusinessProfile {
             description: p.description,
             email: p.email,
             websites: p.website,
@@ -177,56 +177,61 @@ impl Business {
             hours.config = list.iter().map(config).collect::<Result<_, _>>()?;
             update.business_hours = Some(hours);
         }
-        Ok(self.engine.business().update_profile(&update).await?)
+        Ok(self.engine.get()?.business().update_profile(&update).await?)
     }
 
     /// The products a business sells, `count` at a time.
     pub async fn catalog(&self, id: String, count: u32, after: Option<String>) -> Result<ProductPage, WaException> {
+        let engine = self.engine.get()?;
         let seller = jid(&id)?;
-        if !dispatch::own(&self.engine).iter().any(|own| own.is_same_user_as(&seller)) {
-            return catalog::products(&self.engine, &seller, count, after).await;
+        if !dispatch::own(&engine).iter().any(|own| own.is_same_user_as(&seller)) {
+            return catalog::products(&engine, &seller, count, after).await;
         }
         let mut options = CatalogOptions::default().with_limit(count);
         if let Some(cursor) = after {
             options = options.with_after(cursor);
         }
-        let page = self.engine.business().get_catalog(&seller, &options).await?;
+        let page = engine.business().get_catalog(&seller, &options).await?;
         Ok(ProductPage { products: page.products.into_iter().map(product).collect(), next: page.after_cursor.filter(|c| !c.is_empty()) })
     }
 
     /// The products of a business, sorted into its collections.
     pub async fn collections(&self, id: String, count: u32, after: Option<String>) -> Result<CollectionPage, WaException> {
+        let engine = self.engine.get()?;
         let seller = jid(&id)?;
-        if !dispatch::own(&self.engine).iter().any(|own| own.is_same_user_as(&seller)) {
-            return catalog::collections(&self.engine, &seller, count, after).await;
+        if !dispatch::own(&engine).iter().any(|own| own.is_same_user_as(&seller)) {
+            return catalog::collections(&engine, &seller, count, after).await;
         }
         let mut options = CollectionOptions::default().with_collection_limit(count);
         if let Some(cursor) = after {
             options = options.with_after(cursor);
         }
-        let page = self.engine.business().get_collections(&seller, &options).await?;
+        let page = engine.business().get_collections(&seller, &options).await?;
         let collections = page.collections.into_iter().map(|c| ProductCollection { id: c.id, name: c.name, products: c.products.into_iter().map(product).collect() });
         Ok(CollectionPage { collections: collections.collect(), next: page.after_cursor.filter(|c| !c.is_empty()) })
     }
 
     /// Adds a product to your own catalog.
     pub async fn add_product(&self, product: ProductEdit) -> Result<Product, WaException> {
-        catalog::save(&self.engine, None, product).await
+        let engine = self.engine.get()?;
+        catalog::save(&engine, None, product).await
     }
 
     /// Replaces a product. What `product` leaves out may be gone afterwards.
     pub async fn replace_product(&self, id: String, product: ProductEdit) -> Result<Product, WaException> {
-        catalog::save(&self.engine, Some(id), product).await
+        let engine = self.engine.get()?;
+        catalog::save(&engine, Some(id), product).await
     }
 
     /// Returns how many were deleted.
     pub async fn delete_products(&self, ids: Vec<String>) -> Result<u32, WaException> {
-        catalog::delete(&self.engine, ids).await
+        let engine = self.engine.get()?;
+        catalog::delete(&engine, ids).await
     }
 
     /// The details of an order, from a message with [OrderContent].
     pub async fn order(&self, seller: String, order_id: String, token: String) -> Result<Order, WaException> {
-        let order = self.engine.business().get_order(&jid(&seller)?, &order_id, &token).await?;
+        let order = self.engine.get()?.business().get_order(&jid(&seller)?, &order_id, &token).await?;
         let details = order.price_details;
         Ok(Order {
             items: order
@@ -242,11 +247,11 @@ impl Business {
 
     /// Saves a text to send with `/shortcut`. Changes the quick reply if the id exists.
     pub async fn set_quick_reply(&self, id: String, shortcut: String, text: String, keywords: Vec<String>) -> Result<(), WaException> {
-        Ok(self.engine.quick_replies().set_quick_reply(&id, &shortcut, &text, keywords, 0).await?)
+        Ok(self.engine.get()?.quick_replies().set_quick_reply(&id, &shortcut, &text, keywords, 0).await?)
     }
 
     pub async fn delete_quick_reply(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.quick_replies().delete_quick_reply(&id).await?)
+        Ok(self.engine.get()?.quick_replies().delete_quick_reply(&id).await?)
     }
 }
 

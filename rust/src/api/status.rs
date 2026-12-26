@@ -61,8 +61,9 @@ impl StatusFeed {
     /// Posts a text, photo, video or voice message for `recipients`. WhatsApp keeps no list
     /// for you: pass the contacts who may see it, see [StatusFeed.privacy].
     pub async fn post(&self, content: Outgoing, recipients: Vec<String>, style: Option<StatusStyle>) -> Result<Message, WaException> {
+        let engine = self.engine.get()?;
         let to = Jid::status_broadcast();
-        let mut message = outgoing::build(&self.engine, &to, content).await?;
+        let mut message = outgoing::build(&engine, &to, content).await?;
         if let Some(text) = message.extended_text_message.as_option_mut() {
             use wa::message::extended_text_message::FontType;
             let style = style.unwrap_or(StatusStyle { background: 0xFF1F7A63, font: StatusFont::System });
@@ -79,13 +80,13 @@ impl StatusFeed {
                 StatusFont::CourierPrime => FontType::COURIERPRIME_BOLD,
             });
         }
-        let sent = self.engine.status().send_raw(message, &jids(&recipients)?, self.options()).await?;
-        Ok(result(&self.engine, &sent))
+        let sent = engine.status().send_raw(message, &jids(&recipients)?, self.options()).await?;
+        Ok(result(&engine, &sent))
     }
 
     /// Takes a status back. Pass the same recipients as when posting it.
     pub async fn delete(&self, key: MessageKey, recipients: Vec<String>) -> Result<(), WaException> {
-        self.engine.status().revoke(MessageId::new(&key.id)?, &jids(&recipients)?, self.options()).await?;
+        self.engine.get()?.status().revoke(MessageId::new(&key.id)?, &jids(&recipients)?, self.options()).await?;
         Ok(())
     }
 
@@ -101,7 +102,7 @@ impl StatusFeed {
     /// The choice on the phone, or null before the phone sent it.
     #[frb(sync, getter)]
     pub fn privacy(&self) -> Option<StatusPrivacy> {
-        let action = self.engine.status().audience()?;
+        let action = self.engine.get().ok()?.status().audience()?;
         let audience = match action.mode.as_ref().and_then(|m| m.as_known())? {
             Mode::CONTACTS => StatusAudience::Contacts,
             Mode::DENY_LIST => StatusAudience::ContactsExcept,
@@ -112,6 +113,6 @@ impl StatusFeed {
 
     /// Hides or shows the updates of a person.
     pub async fn set_muted(&self, person: String, muted: bool) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().set_user_status_mute(&jid(&person)?, muted).await?)
+        Ok(self.engine.get()?.chat_actions().set_user_status_mute(&jid(&person)?, muted).await?)
     }
 }

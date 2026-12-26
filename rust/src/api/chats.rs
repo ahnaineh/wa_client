@@ -19,13 +19,15 @@ pub struct Chats {
 impl Chats {
     /// At most three chats can be pinned.
     pub async fn set_pinned(&self, chat: String, pinned: bool) -> Result<(), WaException> {
-        let (actions, chat) = (self.engine.chat_actions(), jid(&chat)?);
+        let engine = self.engine.get()?;
+        let (actions, chat) = (engine.chat_actions(), jid(&chat)?);
         Ok(if pinned { actions.pin_chat(&chat).await? } else { actions.unpin_chat(&chat).await? })
     }
 
     /// Mutes until a time, or forever.
     pub async fn mute(&self, chat: String, until: Option<DateTime<Utc>>) -> Result<(), WaException> {
-        let (actions, chat) = (self.engine.chat_actions(), jid(&chat)?);
+        let engine = self.engine.get()?;
+        let (actions, chat) = (engine.chat_actions(), jid(&chat)?);
         Ok(match until {
             Some(time) => actions.mute_chat_until(&chat, time.timestamp_millis()).await?,
             None => actions.mute_chat(&chat).await?,
@@ -33,23 +35,25 @@ impl Chats {
     }
 
     pub async fn unmute(&self, chat: String) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().unmute_chat(&jid(&chat)?).await?)
+        Ok(self.engine.get()?.chat_actions().unmute_chat(&jid(&chat)?).await?)
     }
 
     pub async fn set_archived(&self, chat: String, archived: bool, last_message: Option<Message>) -> Result<(), WaException> {
-        let (actions, chat, range) = (self.engine.chat_actions(), jid(&chat)?, range(last_message)?);
+        let engine = self.engine.get()?;
+        let (actions, chat, range) = (engine.chat_actions(), jid(&chat)?, range(last_message)?);
         Ok(if archived { actions.archive_chat(&chat, range).await? } else { actions.unarchive_chat(&chat, range).await? })
     }
 
     /// Moves a chat to the locked folder, or back.
     pub async fn set_locked(&self, chat: String, locked: bool) -> Result<(), WaException> {
-        let (actions, chat) = (self.engine.chat_actions(), jid(&chat)?);
+        let engine = self.engine.get()?;
+        let (actions, chat) = (engine.chat_actions(), jid(&chat)?);
         Ok(if locked { actions.lock_chat(&chat).await? } else { actions.unlock_chat(&chat).await? })
     }
 
     /// Marks a chat as read or unread in the chat list. Blue ticks come from [Messages.markRead].
     pub async fn set_read(&self, chat: String, read: bool, last_message: Option<Message>) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().mark_chat_as_read(&jid(&chat)?, read, range(last_message)?).await?)
+        Ok(self.engine.get()?.chat_actions().mark_chat_as_read(&jid(&chat)?, read, range(last_message)?).await?)
     }
 
     /// Deletes a chat's messages on your devices.
@@ -57,18 +61,18 @@ impl Chats {
         let mut options = ClearChatOptions::default();
         options.starred_messages = if keep_starred { StarredMessages::Keep } else { StarredMessages::Delete };
         options.media = if delete_media { MediaDeletion::Delete } else { MediaDeletion::Keep };
-        Ok(self.engine.chat_actions().clear_chat_with_options(&jid(&chat)?, options, range(last_message)?).await?)
+        Ok(self.engine.get()?.chat_actions().clear_chat_with_options(&jid(&chat)?, options, range(last_message)?).await?)
     }
 
     /// Deletes a chat on your devices.
     pub async fn delete(&self, chat: String, delete_media: bool, last_message: Option<Message>) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().delete_chat(&jid(&chat)?, delete_media, range(last_message)?).await?)
+        Ok(self.engine.get()?.chat_actions().delete_chat(&jid(&chat)?, delete_media, range(last_message)?).await?)
     }
 
     /// Seconds until new messages disappear for both sides; 0 keeps them. WhatsApp offers 1, 7
     /// and 90 days. For a group use [Groups.setDisappearing].
     pub async fn set_disappearing(&self, chat: String, seconds: u32) -> Result<(), WaException> {
-        self.engine.set_chat_disappearing_timer(jid(&chat)?, seconds).await?;
+        self.engine.get()?.set_chat_disappearing_timer(jid(&chat)?, seconds).await?;
         Ok(())
     }
 
@@ -79,7 +83,7 @@ impl Chats {
             TypingState::Recording => ChatActivity::RecordingAudio,
             TypingState::Stopped => ChatActivity::Idle,
         };
-        Ok(self.engine.chatstate().send(&jid(&chat)?, state).await?)
+        Ok(self.engine.get()?.chatstate().send(&jid(&chat)?, state).await?)
     }
 }
 

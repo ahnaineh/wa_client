@@ -144,7 +144,7 @@ Future<WaClient> relinkAfterLogout(WaClient oldClient, String storage) async {
 
 ### Logging out yourself vs. closing
 
-- **`await client.close()`** disconnects cleanly, flushes pending state (including IndexedDB in browsers), and keeps the login. The next `WhatsApp.open` on the same storage logs straight back in without a QR code.
+- **`await client.close()`** disconnects cleanly, flushes pending state (including IndexedDB in browsers), and keeps the login. The next `WhatsApp.open` on the same storage logs straight back in without a QR code. The database file is closed when this returns, so you can move or delete it. Requests to a closed client fail with `WaErrorKind.notConnected`.
 - **`await client.logout()`** asks WhatsApp to unlink this device, clears the saved login, and waits until the client stops. If called while offline, it still deletes the local login and throws `WaException(WaErrorKind.notConnected)` to warn you that the phone may still list the device. Call `await client.close()` afterward before opening a new client on the same storage.
 
 ## Reading engine logs

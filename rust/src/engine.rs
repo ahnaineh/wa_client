@@ -1,11 +1,13 @@
 //! Holds the engine where the bridge can share it.
-use crate::api::error::{Result, WaException};
+use crate::api::error::{Result, WaErrorKind, WaException};
 use crate::api::message::{Message, MessageKey};
 use crate::convert::*;
 use crate::{dispatch, incoming};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use wacore::runtime::Runtime;
 use whatsapp_rust::wacore_binary::JidExt as _;
-use whatsapp_rust::prelude::*;
+use whatsapp_rust::{prelude::*, wacore};
 
 /// Lets the bridge hold what a browser ties to its thread.
 #[derive(Clone)]
@@ -22,7 +24,37 @@ impl<T> std::ops::Deref for OneThread<T> {
     }
 }
 
-pub type Engine = OneThread<Arc<Client>>;
+/// The engine, shared by everything that Dart holds, until the client is closed.
+///
+/// Dart lets go of its objects when it pleases, but the database has to be closed at once:
+/// until then Windows neither deletes nor moves its file.
+#[derive(Clone)]
+pub struct Engine(Arc<RwLock<Option<OneThread<Arc<Client>>>>>);
+
+impl Engine {
+    pub fn new(client: Arc<Client>) -> Self {
+        Self(Arc::new(RwLock::new(Some(OneThread(client)))))
+    }
+
+    pub fn get(&self) -> Result<OneThread<Arc<Client>>> {
+        let closed = || WaException { kind: WaErrorKind::NotConnected, message: "this client was closed; open a new one".into(), code: None };
+        self.0.read().unwrap().clone().ok_or_else(closed)
+    }
+
+    /// Lets go of the engine, which closes the database.
+    pub async fn release(&self) {
+        let Some(OneThread(mut client)) = self.0.write().unwrap().take() else { return };
+        // Requests that were under way are still failing.
+        for _ in 0..300 {
+            match Arc::try_unwrap(client) {
+                Ok(_) => return,
+                Err(shared) => client = shared,
+            }
+            runtime().sleep(Duration::from_millis(10)).await;
+        }
+        log::warn!("something still uses the closed client");
+    }
+}
 
 /// Runs something in the background.
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,7 +67,7 @@ pub fn spawn(task: impl Future<Output = ()> + 'static) {
 }
 
 /// Sleeps and spawns for the engine's helpers.
-pub fn runtime() -> impl whatsapp_rust::wacore::runtime::Runtime {
+pub fn runtime() -> impl Runtime {
     #[cfg(not(target_arch = "wasm32"))]
     return whatsapp_rust::TokioRuntime;
     #[cfg(target_arch = "wasm32")]

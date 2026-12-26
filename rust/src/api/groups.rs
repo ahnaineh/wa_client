@@ -144,12 +144,13 @@ pub struct Groups {
 impl Groups {
     /// Every group you are in, communities included.
     pub async fn list(&self) -> Result<Vec<GroupSummary>, WaException> {
-        Ok(self.engine.groups().list_participating().await?.iter().map(summary).collect())
+        Ok(self.engine.get()?.groups().list_participating().await?.iter().map(summary).collect())
     }
 
     /// A group with its members and settings.
     pub async fn info(&self, id: String) -> Result<Group, WaException> {
-        let groups = self.engine.groups();
+        let engine = self.engine.get()?;
+        let groups = engine.groups();
         let mut found = groups.fetch_metadata(&jid(&id)?).await?;
         groups.resolve_participant_addresses(&mut found).await;
         Ok(group(&found))
@@ -163,7 +164,8 @@ impl Groups {
         options.membership_approval_mode = Some(approval(settings.approval_required));
         options.ephemeral_expiration = settings.disappears_after;
         options.description = settings.description.map(description_of).transpose()?;
-        let groups = self.engine.groups();
+        let engine = self.engine.get()?;
+        let groups = engine.groups();
         let mut made = groups.create_group(options).await?.metadata;
         // Not part of a creation.
         if settings.info_locked {
@@ -178,67 +180,68 @@ impl Groups {
     }
 
     pub async fn leave(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.groups().leave(jid(&id)?).await?)
+        Ok(self.engine.get()?.groups().leave(jid(&id)?).await?)
     }
 
     pub async fn rename(&self, id: String, name: String) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_subject(jid(&id)?, name_of(&name)?).await?)
+        Ok(self.engine.get()?.groups().set_subject(jid(&id)?, name_of(&name)?).await?)
     }
 
     /// Without a text the description goes away.
     pub async fn describe(&self, id: String, description: Option<String>) -> Result<(), WaException> {
         let text = description.filter(|t| !t.is_empty()).map(description_of).transpose()?;
-        Ok(self.engine.groups().set_description(jid(&id)?, text, PreviousDescription::Resolve).await?)
+        Ok(self.engine.get()?.groups().set_description(jid(&id)?, text, PreviousDescription::Resolve).await?)
     }
 
     /// Any common picture format; it is cropped to a square.
     pub async fn set_picture(&self, id: String, picture: MediaSource) -> Result<(), WaException> {
         let data = outgoing::square(&outgoing::read(picture).await?)?;
-        self.engine.groups().set_profile_picture(jid(&id)?, data).await?;
+        self.engine.get()?.groups().set_profile_picture(jid(&id)?, data).await?;
         Ok(())
     }
 
     pub async fn remove_picture(&self, id: String) -> Result<(), WaException> {
-        self.engine.groups().remove_profile_picture(jid(&id)?).await?;
+        self.engine.get()?.groups().remove_profile_picture(jid(&id)?).await?;
         Ok(())
     }
 
     pub async fn add(&self, id: String, members: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().add_participants(jid(&id)?, &jids(&members)?).await?))
+        Ok(results(self.engine.get()?.groups().add_participants(jid(&id)?, &jids(&members)?).await?))
     }
 
     pub async fn remove(&self, id: String, members: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().remove_participants(jid(&id)?, &jids(&members)?).await?))
+        Ok(results(self.engine.get()?.groups().remove_participants(jid(&id)?, &jids(&members)?).await?))
     }
 
     /// Makes members admins.
     pub async fn promote(&self, id: String, members: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().promote_participants(jid(&id)?, &jids(&members)?).await?))
+        Ok(results(self.engine.get()?.groups().promote_participants(jid(&id)?, &jids(&members)?).await?))
     }
 
     /// Makes admins members again.
     pub async fn demote(&self, id: String, members: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().demote_participants(jid(&id)?, &jids(&members)?).await?))
+        Ok(results(self.engine.get()?.groups().demote_participants(jid(&id)?, &jids(&members)?).await?))
     }
 
     /// The link that lets anyone join.
     pub async fn invite_link(&self, id: String) -> Result<String, WaException> {
-        Ok(link(self.engine.groups().get_invite_link(jid(&id)?, false).await?))
+        Ok(link(self.engine.get()?.groups().get_invite_link(jid(&id)?, false).await?))
     }
 
     /// Makes the old link useless and returns a new one.
     pub async fn reset_invite_link(&self, id: String) -> Result<String, WaException> {
-        Ok(link(self.engine.groups().get_invite_link(jid(&id)?, true).await?))
+        Ok(link(self.engine.get()?.groups().get_invite_link(jid(&id)?, true).await?))
     }
 
     /// The group behind an invite link or its code.
     pub async fn preview(&self, link: String) -> Result<Group, WaException> {
-        Ok(group(&self.engine.groups().get_invite_info(code(&link)).await?))
+        let engine = self.engine.get()?;
+        Ok(group(&engine.groups().get_invite_info(code(&link)).await?))
     }
 
     /// Joins with an invite link or its code.
     pub async fn join(&self, link: String) -> Result<Joined, WaException> {
-        Ok(joined(self.engine.groups().join_with_invite_code(code(&link)).await?))
+        Ok(joined(self.engine.get()?.groups().join_with_invite_code(code(&link)).await?))
     }
 
     /// Accepts an invitation that arrived as a message with [GroupInviteContent].
@@ -248,95 +251,95 @@ impl Groups {
         };
         let admin = message.key.sender.as_deref().ok_or_else(|| WaException::invalid("the message has no sender"))?;
         let expires = expires.map(|t| t.timestamp()).unwrap_or_default();
-        Ok(joined(self.engine.groups().join_with_invite_v4(jid(group)?, code, expires, jid(admin)?).await?))
+        Ok(joined(self.engine.get()?.groups().join_with_invite_v4(jid(group)?, code, expires, jid(admin)?).await?))
     }
 
     /// People who wait for an admin's approval.
     pub async fn join_requests(&self, id: String) -> Result<Vec<JoinRequest>, WaException> {
-        let found = self.engine.groups().get_membership_requests(jid(&id)?).await?;
+        let found = self.engine.get()?.groups().get_membership_requests(jid(&id)?).await?;
         Ok(found.iter().map(|r| JoinRequest { id: plain(&r.jid), asked: r.request_time.map(|t| seconds(t as i64)) }).collect())
     }
 
     pub async fn approve(&self, id: String, people: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().approve_membership_requests(jid(&id)?, &jids(&people)?).await?))
+        Ok(results(self.engine.get()?.groups().approve_membership_requests(jid(&id)?, &jids(&people)?).await?))
     }
 
     pub async fn reject(&self, id: String, people: Vec<String>) -> Result<Vec<MemberResult>, WaException> {
-        Ok(results(self.engine.groups().reject_membership_requests(jid(&id)?, &jids(&people)?).await?))
+        Ok(results(self.engine.get()?.groups().reject_membership_requests(jid(&id)?, &jids(&people)?).await?))
     }
 
     /// Whether only admins may change the name, picture and description.
     pub async fn set_info_locked(&self, id: String, locked: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_locked(jid(&id)?, locked).await?)
+        Ok(self.engine.get()?.groups().set_locked(jid(&id)?, locked).await?)
     }
 
     /// Whether only admins may send messages.
     pub async fn set_admins_only(&self, id: String, enabled: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_announce(jid(&id)?, enabled).await?)
+        Ok(self.engine.get()?.groups().set_announce(jid(&id)?, enabled).await?)
     }
 
     /// Whether only admins may add members.
     pub async fn set_adding_restricted(&self, id: String, admins_only: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_member_add_mode(jid(&id)?, add_mode(admins_only)).await?)
+        Ok(self.engine.get()?.groups().set_member_add_mode(jid(&id)?, add_mode(admins_only)).await?)
     }
 
     /// Whether admins must approve new members.
     pub async fn set_approval_required(&self, id: String, enabled: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_membership_approval(jid(&id)?, approval(enabled)).await?)
+        Ok(self.engine.get()?.groups().set_membership_approval(jid(&id)?, approval(enabled)).await?)
     }
 
     /// Seconds until messages disappear; 0 keeps them. WhatsApp offers 1, 7 and 90 days.
     pub async fn set_disappearing(&self, id: String, seconds: u32) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_ephemeral(jid(&id)?, seconds).await?)
+        Ok(self.engine.get()?.groups().set_ephemeral(jid(&id)?, seconds).await?)
     }
 
     /// Whether only admins may share the invite link.
     pub async fn set_link_restricted(&self, id: String, admins_only: bool) -> Result<(), WaException> {
         let mode = if admins_only { MemberLinkMode::AdminLink } else { MemberLinkMode::AllMemberLink };
-        Ok(self.engine.groups().set_member_link_mode(&jid(&id)?, mode).await?)
+        Ok(self.engine.get()?.groups().set_member_link_mode(&jid(&id)?, mode).await?)
     }
 
     /// Whether only admins may send earlier messages to new members.
     pub async fn set_history_restricted(&self, id: String, admins_only: bool) -> Result<(), WaException> {
         let mode = if admins_only { MemberShareHistoryMode::AdminShare } else { MemberShareHistoryMode::AllMemberShare };
-        Ok(self.engine.groups().set_member_share_history_mode(&jid(&id)?, mode).await?)
+        Ok(self.engine.get()?.groups().set_member_share_history_mode(&jid(&id)?, mode).await?)
     }
 
     /// Whether messages that were forwarded many times are refused.
     pub async fn set_forwards_refused(&self, id: String, refused: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_no_frequently_forwarded(jid(&id)?, refused).await?)
+        Ok(self.engine.get()?.groups().set_no_frequently_forwarded(jid(&id)?, refused).await?)
     }
 
     /// Whether members may report messages to the admins.
     pub async fn set_reports_allowed(&self, id: String, allowed: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_allow_admin_reports(jid(&id)?, allowed).await?)
+        Ok(self.engine.get()?.groups().set_allow_admin_reports(jid(&id)?, allowed).await?)
     }
 
     /// WhatsApp's "advanced chat privacy": no exports, automatic downloads or AI.
     pub async fn set_advanced_privacy(&self, id: String, enabled: bool) -> Result<(), WaException> {
-        Ok(self.engine.groups().set_limit_sharing(&jid(&id)?, enabled).await?)
+        Ok(self.engine.get()?.groups().set_limit_sharing(&jid(&id)?, enabled).await?)
     }
 
     /// Reports messages to the group's admins.
     pub async fn report(&self, id: String, message_ids: Vec<String>) -> Result<(), WaException> {
-        Ok(self.engine.groups().report_messages_to_admins(jid(&id)?, &message_ids).await?)
+        Ok(self.engine.get()?.groups().report_messages_to_admins(jid(&id)?, &message_ids).await?)
     }
 
     /// What members reported, for admins.
     pub async fn reported(&self, id: String) -> Result<Vec<ReportedMessage>, WaException> {
-        let found = self.engine.groups().get_reported_messages(jid(&id)?).await?;
+        let found = self.engine.get()?.groups().get_reported_messages(jid(&id)?).await?;
         Ok(found.reports.iter().map(|r| ReportedMessage { message_id: r.message_id.clone(), reporters: r.reporters.iter().map(|p| plain(&p.jid)).collect() }).collect())
     }
 
     /// Your own tag in this group, such as "Coach". An empty one removes it.
     pub async fn set_own_tag(&self, id: String, tag: String) -> Result<(), WaException> {
-        Ok(self.engine.groups().update_member_label(jid(&id)?, tag).await?)
+        Ok(self.engine.get()?.groups().update_member_label(jid(&id)?, tag).await?)
     }
 
     /// Sends earlier messages of the group to people who joined later.
     pub async fn share_history(&self, id: String, members: Vec<String>, messages: Vec<Message>) -> Result<(), WaException> {
         let messages = messages.iter().map(outgoing::web_message).collect::<Result<Vec<_>, _>>()?;
-        match self.engine.groups().share_group_history_with_members(jid(&id)?, &jids(&members)?, &messages).await? {
+        match self.engine.get()?.groups().share_group_history_with_members(jid(&id)?, &jids(&members)?, &messages).await? {
             GroupHistoryShareOutcome::Shared { .. } => Ok(()),
             other => Err(WaException::rejected(format!("the messages were not shared: {other:?}"))),
         }

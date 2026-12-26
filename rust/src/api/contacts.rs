@@ -72,7 +72,7 @@ pub struct Contacts {
 impl Contacts {
     /// Which of these phone numbers use WhatsApp.
     pub async fn check(&self, numbers: Vec<String>) -> Result<Vec<NumberCheck>, WaException> {
-        let found = self.engine.contacts().is_on_whatsapp(&jids(&numbers)?).await?;
+        let found = self.engine.get()?.contacts().is_on_whatsapp(&jids(&numbers)?).await?;
         Ok(found
             .iter()
             .map(|r| NumberCheck {
@@ -86,13 +86,13 @@ impl Contacts {
     }
 
     pub async fn info(&self, ids: Vec<String>) -> Result<Vec<PersonInfo>, WaException> {
-        let found = self.engine.contacts().get_user_info(&jids(&ids)?).await?;
+        let found = self.engine.get()?.contacts().get_user_info(&jids(&ids)?).await?;
         Ok(found.into_values().map(info).collect())
     }
 
     /// Finds someone by username. Some usernames need a `key` their owner gives out.
     pub async fn find_username(&self, username: String, key: Option<String>) -> Result<Option<PersonInfo>, WaException> {
-        match self.engine.contacts().find_by_username(username.trim_start_matches('@'), key.as_deref()).await? {
+        match self.engine.get()?.contacts().find_by_username(username.trim_start_matches('@'), key.as_deref()).await? {
             UsernameLookup::Found(user) => Ok(Some(PersonInfo {
                 id: plain(&user.jid),
                 phone: user.pn_jid.as_ref().map(plain),
@@ -110,7 +110,7 @@ impl Contacts {
 
     /// The phone number and private id of someone, once this device has seen both.
     pub async fn addresses(&self, id: String) -> Result<Option<Addresses>, WaException> {
-        let found = self.engine.get_lid_pn_entry(&jid(&id)?).await?;
+        let found = self.engine.get()?.get_lid_pn_entry(&jid(&id)?).await?;
         Ok(found.map(|e| Addresses { phone: plain(&Jid::pn(e.phone_number.as_ref())), lid: plain(&Jid::lid(e.lid.as_ref())) }))
     }
 
@@ -119,7 +119,7 @@ impl Contacts {
         let id = jid(&id)?;
         let target = if id.is_group() { ProfilePictureTarget::Group(&id) } else { ProfilePictureTarget::Contact(&id) };
         let size = if full { ProfilePictureType::Full } else { ProfilePictureType::Preview };
-        Ok(match self.engine.pictures().lookup(ProfilePictureRequest::new(target, size)).await? {
+        Ok(match self.engine.get()?.pictures().lookup(ProfilePictureRequest::new(target, size)).await? {
             ProfilePictureLookup::Found(picture) => Some(Picture { id: picture.id, url: picture.url }),
             _ => None,
         })
@@ -128,33 +128,33 @@ impl Contacts {
     /// Reports whether someone is online, as [PresenceChangedEvent]. Only works while you are
     /// online yourself, and if their privacy settings allow it.
     pub async fn watch(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.presence().subscribe(jid(&id)?).await?)
+        Ok(self.engine.get()?.presence().subscribe(jid(&id)?).await?)
     }
 
     pub async fn unwatch(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.presence().unsubscribe(&jid(&id)?).await?)
+        Ok(self.engine.get()?.presence().unsubscribe(&jid(&id)?).await?)
     }
 
     pub async fn block(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.blocking().block(&jid(&id)?).await?)
+        Ok(self.engine.get()?.blocking().block(&jid(&id)?).await?)
     }
 
     pub async fn unblock(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.blocking().unblock(&jid(&id)?).await?)
+        Ok(self.engine.get()?.blocking().unblock(&jid(&id)?).await?)
     }
 
     /// Everyone you blocked.
     pub async fn blocked(&self) -> Result<Vec<String>, WaException> {
-        Ok(self.engine.blocking().get_blocklist().await?.iter().map(|e| plain(&e.jid)).collect())
+        Ok(self.engine.get()?.blocking().get_blocklist().await?.iter().map(|e| plain(&e.jid)).collect())
     }
 
     /// Saves someone in WhatsApp's contacts, and with `onPhone` in the phone's address book.
     pub async fn save(&self, id: String, name: String, first_name: Option<String>, on_phone: bool) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().save_contact(&jid(&id)?, Some(name), first_name, on_phone).await?)
+        Ok(self.engine.get()?.chat_actions().save_contact(&jid(&id)?, Some(name), first_name, on_phone).await?)
     }
 
     pub async fn remove(&self, id: String) -> Result<(), WaException> {
-        Ok(self.engine.chat_actions().remove_contact(&jid(&id)?).await?)
+        Ok(self.engine.get()?.chat_actions().remove_contact(&jid(&id)?).await?)
     }
 
     /// Reports a message to WhatsApp. The message is sent along.
@@ -173,13 +173,13 @@ impl Contacts {
         } else {
             request.from_jid = Some(sender.unwrap_or(chat));
         }
-        self.engine.send_spam_report(request).await?;
+        self.engine.get()?.send_spam_report(request).await?;
         Ok(())
     }
 
     /// The AI characters WhatsApp offers in your country.
     pub async fn bots(&self) -> Result<Vec<Bot>, WaException> {
-        let found = self.engine.bots().list().await?;
+        let found = self.engine.get()?.bots().list().await?;
         let bots = found.sections.into_iter().flat_map(|section| {
             let name = section.name;
             section.bots.into_iter().map(move |b| Bot { id: plain(&b.jid), persona: b.persona_id, title: b.card_title, section: name.clone() })
