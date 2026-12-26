@@ -1,0 +1,227 @@
+diff -ru a/src/pool.rs b/src/pool.rs
+--- a/src/pool.rs	2026-12-26 19:48:51.483701786 +0200
++++ b/src/pool.rs	2026-12-26 19:48:51.487243841 +0200
+@@ -243,3 +243,53 @@
+         Ok(f())
+     }
+ }
++
++/// Take a permit and run `work` with it, in a task of its own.
++///
++/// A future that waits for a permit, or holds one across an `await`, must go
++/// on being polled: the semaphore is fair, so a waiter nobody polls keeps
++/// every later caller out. Callers do stop polling. A `select` whose losing
++/// branch is a store call, and which then makes another store call in the
++/// winning branch, waits for itself forever. With the permit in its own task
++/// the caller only awaits a result, and cannot hold anybody up.
++///
++/// The first step is taken here, so callers are still served in the order in
++/// which they came.
++#[cfg(not(target_family = "wasm"))]
++pub(crate) async fn with_permit<T, W, F>(
++    semaphore: std::sync::Arc<tokio::sync::Semaphore>,
++    work: W,
++) -> wacore::store::error::Result<T>
++where
++    W: FnOnce(tokio::sync::OwnedSemaphorePermit) -> F + Send + 'static,
++    F: Future<Output = wacore::store::error::Result<T>> + Send + 'static,
++    T: Send + 'static,
++{
++    use crate::sqlite_store::database_error;
++
++    let mut task = Box::pin(async move {
++        let permit = semaphore.acquire_owned().await.map_err(database_error)?;
++        work(permit).await
++    });
++    match std::future::poll_fn(|cx| std::task::Poll::Ready(task.as_mut().poll(cx))).await {
++        std::task::Poll::Ready(result) => result,
++        std::task::Poll::Pending => tokio::spawn(task).await.map_err(database_error)?,
++    }
++}
++
++/// In the browser a query runs inline, so nobody ever waits for a permit.
++#[cfg(target_family = "wasm")]
++pub(crate) async fn with_permit<T, W, F>(
++    semaphore: std::sync::Arc<tokio::sync::Semaphore>,
++    work: W,
++) -> wacore::store::error::Result<T>
++where
++    W: FnOnce(tokio::sync::OwnedSemaphorePermit) -> F,
++    F: Future<Output = wacore::store::error::Result<T>>,
++{
++    let permit = semaphore
++        .acquire_owned()
++        .await
++        .map_err(crate::sqlite_store::database_error)?;
++    work(permit).await
++}
+diff -ru a/src/shared.rs b/src/shared.rs
+--- a/src/shared.rs	2026-12-26 19:48:51.483766964 +0200
++++ b/src/shared.rs	2026-12-26 19:48:51.487691014 +0200
+@@ -94,18 +94,20 @@
+         F: FnOnce(&mut SqliteConnection) -> Result<T> + Send + 'static,
+         T: Send + 'static,
+     {
+-        let permit = semaphore.acquire_owned().await.map_err(database_error)?;
+-        let result = crate::pool::spawn_blocking(move || -> Result<(T, _)> {
+-            let mut conn = pool.get().map_err(connection_error)?;
+-            let result = f(&mut conn)?;
+-            Ok((result, permit))
++        crate::pool::with_permit(semaphore, move |permit| async move {
++            let result = crate::pool::spawn_blocking(move || -> Result<(T, _)> {
++                let mut conn = pool.get().map_err(connection_error)?;
++                let result = f(&mut conn)?;
++                Ok((result, permit))
++            })
++            .await
++            .map_err(database_error)??;
++            let (result, permit) = result;
++            await_barrier_hook(&commit_barrier).await?;
++            drop(permit);
++            Ok(result)
+         })
+         .await
+-        .map_err(database_error)??;
+-        let (result, permit) = result;
+-        await_barrier_hook(&commit_barrier).await?;
+-        drop(permit);
+-        Ok(result)
+     }
+ }
+ 
+diff -ru a/src/sqlite_store.rs b/src/sqlite_store.rs
+--- a/src/sqlite_store.rs	2026-12-26 19:48:51.483926330 +0200
++++ b/src/sqlite_store.rs	2026-12-26 19:48:51.488003288 +0200
+@@ -2034,20 +2034,16 @@
+     }
+ 
+     async fn with_semaphore_erased<T: Send + 'static>(&self, f: BlockingJob<T>) -> Result<T> {
+-        let permit = self
+-            .db_semaphore
+-            .clone()
+-            .acquire_owned()
++        crate::pool::with_permit(self.db_semaphore.clone(), move |permit| async move {
++            crate::pool::spawn_blocking(move || {
++                let res = f();
++                drop(permit);
++                res
++            })
+             .await
+-            .map_err(database_error)?;
+-        let result = crate::pool::spawn_blocking(move || {
+-            let res = f();
+-            drop(permit);
+-            res
++            .map_err(database_error)?
+         })
+         .await
+-        .map_err(database_error)??;
+-        Ok(result)
+     }
+ 
+     async fn await_commit_barrier(&self) -> Result<()> {
+@@ -2064,23 +2060,21 @@
+ 
+     #[inline(never)]
+     async fn write_blocking_erased<T: Send + 'static>(&self, f: WriteJob<T>) -> Result<T> {
+-        let permit = self
+-            .db_semaphore
+-            .clone()
+-            .acquire_owned()
+-            .await
+-            .map_err(database_error)?;
+         let pool = self.pool.clone();
+-        let (result, permit) = crate::pool::spawn_blocking(move || -> Result<(T, _)> {
+-            let mut conn = pool.get().map_err(connection_error)?;
+-            let result = f(&mut conn)?;
+-            Ok((result, permit))
++        let commit_barrier = self.commit_barrier.clone();
++        crate::pool::with_permit(self.db_semaphore.clone(), move |permit| async move {
++            let (result, permit) = crate::pool::spawn_blocking(move || -> Result<(T, _)> {
++                let mut conn = pool.get().map_err(connection_error)?;
++                let result = f(&mut conn)?;
++                Ok((result, permit))
++            })
++            .await
++            .map_err(database_error)??;
++            await_barrier_hook(&commit_barrier).await?;
++            drop(permit);
++            Ok(result)
+         })
+         .await
+-        .map_err(database_error)??;
+-        self.await_commit_barrier().await?;
+-        drop(permit);
+-        Ok(result)
+     }
+ 
+     // Share the mutation retry/transaction body while retaining owned leases
+@@ -2194,45 +2188,38 @@
+     {
+         let mut attempt = 0;
+         loop {
+-            let permit = self
+-                .db_semaphore
+-                .clone()
+-                .acquire_owned()
+-                .await
+-                .map_err(database_error)?;
+-
+             let pool = self.pool.clone();
+             let op = make_op();
++            let commit_barrier = await_barrier.then(|| self.commit_barrier.clone()).flatten();
+ 
+-            let result = crate::pool::spawn_blocking(move || {
+-                let result = (|| {
+-                    let mut conn = pool
+-                        .get()
+-                        .map_err(|error| RetryQueryError::Checkout(Box::new(error)))?;
+-                    op(&mut conn).map_err(|error| RetryQueryError::Diesel(Box::new(error)))
+-                })();
+-                (result, permit)
+-            })
+-            .await;
++            let result =
++                crate::pool::with_permit(self.db_semaphore.clone(), move |permit| async move {
++                    let (result, permit) = crate::pool::spawn_blocking(move || {
++                        let result = (|| {
++                            let mut conn = pool
++                                .get()
++                                .map_err(|error| RetryQueryError::Checkout(Box::new(error)))?;
++                            op(&mut conn).map_err(|error| RetryQueryError::Diesel(Box::new(error)))
++                        })();
++                        (result, permit)
++                    })
++                    .await
++                    .map_err(database_error)?;
++                    if result.is_ok() {
++                        await_barrier_hook(&commit_barrier).await?;
++                    }
++                    drop(permit);
++                    Ok(result)
++                })
++                .await?;
+ 
+             match result {
+-                Ok((Ok(val), permit)) => {
+-                    let barrier = if await_barrier {
+-                        self.await_commit_barrier().await
+-                    } else {
+-                        Ok(())
+-                    };
+-                    drop(permit);
+-                    barrier?;
+-                    return Ok(val);
+-                }
+-                Ok((Err(error), permit)) => {
+-                    drop(permit);
++                Ok(val) => return Ok(val),
++                Err(error) => {
+                     // Keep the backoff timer out of the normal operation's future.
+                     Box::pin(retry_backoff(retry_delay(op_name, error, attempt)?)).await;
+                     attempt += 1;
+                 }
+-                Err(e) => return Err(StoreError::Database(Box::new(e))),
+             }
+         }
+     }

@@ -1,0 +1,9 @@
+# Takes the place of .gitignore when publishing: web/ belongs in the package.
+.dart_tool/
+/.github/
+/build/
+/example/build/
+/logs/
+/prebuilt/
+/rust/target/
+/test/

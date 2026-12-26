@@ -1,0 +1,9 @@
+{
+  "name": "wa-client-test-server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "baileys": "7.3.0",
+    "werift": "0.29.4"
+  }
+}

@@ -1,0 +1,70 @@
+[package]
+name = "wa_client_core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The whatsapp-rust client, exposed to Dart"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+flutter_rust_bridge = { version = "=2.13.0", features = ["chrono"] }
+async-trait = "0.1.89"
+base64 = "0.22"
+bytes = "1.11"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+log = "0.4"
+opus-pure = "0.2.7"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust.git", rev = "f0e828805494fa62c81b462b362a126cf2f193bd", default-features = false, features = ["sqlite-storage", "sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "ring", "voip"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader", "Win32_Foundation"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust.git", rev = "f0e828805494fa62c81b462b362a126cf2f193bd", default-features = false, features = ["js", "sqlite-storage", "voip-mlow", "voip-libopus"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
+gloo-timers = { version = "0.4", features = ["futures"] }
+js-sys = "0.3"
+sqlite-wasm-rs = { version = "0.6.3", default-features = false, features = ["wasm-bindgen"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["console", "WebSocket", "MessageEvent", "CloseEvent", "BinaryType", "Request", "RequestInit", "Response", "Headers", "Window", "DomException", "IdbDatabase", "IdbFactory", "IdbKeyRange", "IdbObjectStore", "IdbObjectStoreParameters", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode", "RtcConfiguration", "RtcDataChannel", "RtcDataChannelInit", "RtcDataChannelState", "RtcDataChannelType", "RtcPeerConnection", "RtcSdpType", "RtcSessionDescriptionInit"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(frb_expand)"] }
+
+[profile.release]
+lto = "thin"
+opt-level = "s"
+strip = "symbols"
+
+# These run for every 20 ms of sound.
+[profile.release.package.opus-pure]
+opt-level = 3
+[profile.release.package.wacore]
+opt-level = 3
+
+[profile.dev]
+debug = 0
+
+[workspace]
+exclude = ["vendor"]
+
+# The engine's storage with one fix; vendor/README.md says which and why.
+[patch."https://github.com/oxidezap/whatsapp-rust.git"]
+whatsapp-rust-sqlite-storage = { path = "vendor/sqlite-storage" }
+
+# Opus without a C compiler, so also in browsers.
+[patch.crates-io]
+opus = { path = "vendor/opus" }

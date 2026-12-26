@@ -1,0 +1,9 @@
+.dart_tool/
+/build
+/logs/
+/prebuilt/
+/rust/target/
+# Built by tool/build_web.sh. A release brings it; see tool/RELEASING.md.
+/web/
+/test/server/node_modules
+/pubspec.lock
