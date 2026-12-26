@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 
 // werift does not export the layers below its RTCPeerConnection.
 const require = createRequire(import.meta.url)
-const werift = require.resolve('werift').replace(/werift\/lib\/.*/, 'werift/lib/')
+const werift = require.resolve('werift').replace(/(werift[\\/]lib[\\/]).*/, '$1')
 const { DtlsServer } = require(`${werift}dtls/src/server.js`)
 const { CipherContext } = require(`${werift}dtls/src/context/cipher.js`)
 const { SCTP } = require(`${werift}sctp/src/sctp.js`)
