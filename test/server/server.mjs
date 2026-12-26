@@ -144,6 +144,8 @@ class Connection {
 		this.noise = new NoiseResponder(identity, data => socket.send(data))
 		this.tag = 0
 		this.queue = Promise.resolve()
+		/** Messages the device did not confirm yet, by id. */
+		this.unconfirmed = new Map()
 		socket.on('message', data => {
 			this.queue = this.queue.then(() => this.onData(data)).catch(error => {
 				process.stderr.write(`fake server: ${error.stack}\n`)
@@ -151,11 +153,19 @@ class Connection {
 			})
 		})
 		socket.on('close', () => {
-			if (this.device?.connection === this) this.device.connection = undefined
+			if (this.device?.connection === this) this.leave()
 		})
 	}
 
+	/** What the device did not confirm waits for its next connection. */
+	leave() {
+		this.device.connection = undefined
+		this.device.offline.unshift(...this.unconfirmed.values())
+		this.unconfirmed.clear()
+	}
+
 	send(tag, attrs = {}, content) {
+		if (tag === 'message') this.unconfirmed.set(attrs.id, { tag, attrs, content })
 		this.noise.write(encodeBinaryNode({ tag, attrs, content }))
 	}
 
@@ -176,6 +186,7 @@ class Connection {
 		if (device.connection) {
 			device.connection.send('stream:error', {}, [{ tag: 'conflict', attrs: { type: 'replaced' } }])
 			device.connection.socket.close()
+			device.connection.leave()
 		}
 		device.connection = this
 		this.device = device
@@ -272,6 +283,9 @@ class Connection {
 		if (node.tag === 'iq' && node.attrs.type === 'result') {
 			if (child(node, 'pair-device-sign')) this.onPairSigned(node)
 			return
+		}
+		if (node.tag === 'receipt' || node.tag === 'ack') {
+			for (const id of [node.attrs.id, ...children(child(node, 'list'), 'item').map(item => item.attrs.id)]) this.unconfirmed.delete(id)
 		}
 		;(this.device?.stanzas ?? (this.early ??= [])).push(node)
 		if (node.tag === 'iq') {

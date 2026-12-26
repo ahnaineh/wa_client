@@ -19,10 +19,10 @@
 | --- | --- |
 | Linux | Tested by our test suite, and by hand with a real account |
 | Web (Chrome) | Tested by our test suite; with real servers only as far as the login code |
-| Android | The example app builds for arm64 phones; not yet run on a device |
-| Windows | Build hook written; not yet tested |
-| macOS | Build hook written; not yet tested |
-| iOS | Build hook written; not yet tested |
+| Android | Engine and example app build; not yet run on a device |
+| Windows | Tested by our test suite; the example app builds, but nobody has tried it by hand |
+| macOS | Tested by our test suite; the example app builds, but nobody has tried it by hand |
+| iOS | Engine and example app build; not yet run on a device |
 
 Requires Dart SDK `^3.12.0`.
 
