@@ -26,7 +26,9 @@ jobs:
     steps:
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
       # So that building from source fails.
-      - run: rm -rf "$HOME/.cargo/bin"; ! command -v cargo
+      - run: |
+          rm -rf "$HOME/.cargo/bin"
+          while cargo=$(command -v cargo); do sudo rm "$cargo"; hash -r; done
       - run: |
           mkdir -p app/bin
           cat > app/pubspec.yaml <<END

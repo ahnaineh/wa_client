@@ -118,7 +118,7 @@ For a full Flutter app covering chat lists, media, and voice calls, see the [`ex
 
 ## Credits and licences
 
-`wa_client` is licensed under the [MIT License](LICENSE).
+`wa_client` is licensed under the [MIT License](LICENSE). [NOTICES](NOTICES) has the licences of what is inside the engine; Flutter adds them to your app's licences page.
 
 It builds on the work of:
 
